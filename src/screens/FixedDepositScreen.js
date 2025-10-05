@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useState } from 'react';
@@ -22,7 +23,7 @@ const calculateMaturityDate = (startDate, durationInMonths) => {
   return date.toISOString().split('T')[0];
 };
 
-const TransactionCard = ({ transaction }) => {
+const TransactionCard = ({ transaction, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const maturityDate = calculateMaturityDate(transaction.investedOn, transaction.duration);
 
@@ -69,6 +70,16 @@ const TransactionCard = ({ transaction }) => {
                     <Text style={baseStyles.detailValue}>{formatCurrency(Math.round(transaction.maturityAmount), 0)}</Text>
                   </View>
                 </View>
+              </View>
+              
+              <View style={baseStyles.deleteButtonContainer}>
+                <TouchableOpacity 
+                  style={baseStyles.deleteButtonExpanded}
+                  onPress={() => onDelete(transaction)}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={20} color="#F44336" />
+                  <Text style={baseStyles.deleteButtonText}>Delete</Text>
+                </TouchableOpacity>
               </View>
             </>
           )}
@@ -253,6 +264,56 @@ const FixedDepositScreen = ({ route, navigation }) => {
     }
   };
 
+  const handleDeleteTransaction = async (transaction) => {
+    Alert.alert(
+      'Delete Transaction',
+      `Are you sure you want to delete ${transaction.name} transaction?`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel'
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              // Remove transaction from the list
+              const updatedTransactions = transactions.filter(t => t.id !== transaction.id);
+              await AsyncStorage.setItem(
+                `transactions_${investmentId}`,
+                JSON.stringify(updatedTransactions)
+              );
+
+              // Update portfolio data
+              const existingPortfolioData = await AsyncStorage.getItem('portfolioData');
+              if (existingPortfolioData) {
+                let portfolioData = JSON.parse(existingPortfolioData);
+
+                // Subtract the investment amount
+                portfolioData.investments[investmentId].total -= transaction.amount;
+                portfolioData.investments[investmentId].count -= 1;
+                portfolioData.totalInvestment -= transaction.amount;
+
+                await AsyncStorage.setItem('portfolioData', JSON.stringify(portfolioData));
+              }
+
+              // Update state
+              setTransactions(updatedTransactions);
+            } catch (error) {
+              console.error('Error deleting transaction:', error);
+              Alert.alert(
+                'Error',
+                'Failed to delete the transaction. Please try again.',
+                [{ text: 'OK' }]
+              );
+            }
+          }
+        }
+      ]
+    );
+  };
+
   const dynamicStyles = StyleSheet.create({
     dialogHeader: {
       paddingVertical: 8,
@@ -332,6 +393,7 @@ const FixedDepositScreen = ({ route, navigation }) => {
               <TransactionCard 
                 key={transaction.id} 
                 transaction={transaction}
+                onDelete={handleDeleteTransaction}
               />
             ))}
           </>
@@ -822,6 +884,26 @@ const baseStyles = StyleSheet.create({
   },
   divider: {
     marginVertical: 12,
+  },
+  deleteButtonContainer: {
+    marginTop: 16,
+    alignItems: 'center',
+  },
+  deleteButtonExpanded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+    borderWidth: 1,
+    borderColor: '#F44336',
+  },
+  deleteButtonText: {
+    marginLeft: 8,
+    color: '#F44336',
+    fontSize: 14,
+    fontWeight: '500',
   },
 });
 
