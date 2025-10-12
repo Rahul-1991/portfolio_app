@@ -126,14 +126,26 @@ const DashboardScreen = ({ navigation }) => {
       // Calculate RD total
       if (rdData) {
         const rdTransactions = JSON.parse(rdData);
-        const rdTotal = rdTransactions.reduce((sum, t) => sum + (t.amount * t.duration), 0);
+        let rdTotal = 0
         
         // Calculate realistic current value for each RD
         let rdCurrentValue = 0;
         for (const transaction of rdTransactions) {
+          const startDate = new Date(transaction.investedOn);
+          const currentDate = new Date();
+          // Calculate months elapsed since start
+          const monthsElapsed = Math.floor((currentDate - startDate) / (1000 * 60 * 60 * 24 * 30.44));
+          // If less than 1 month, return the monthly deposit amount (principal)
+          console.log('monthsElapsed', monthsElapsed);
+          if (monthsElapsed < 1) {
+            rdTotal += transaction.amount;
+          } else if (monthsElapsed > transaction.duration) {
+            rdTotal += transaction.amount * transaction.duration;
+          } else {
+            rdTotal += transaction.amount * monthsElapsed;
+          }
           rdCurrentValue += calculateRDCurrentValue(transaction);
         }
-        
         investments.rd = {
           total: rdTotal,
           count: rdTransactions.length,
@@ -327,28 +339,46 @@ const DashboardScreen = ({ navigation }) => {
     <ScrollView style={styles.container}>
       {hasAnyInvestments && (
         <Surface style={styles.totalCard}>
-          <Text style={styles.totalAmount}>
-            {formatCurrency(portfolioData.currentValue, 0)}
-          </Text>
-          <View style={styles.gainLossContainer}>
-            <Text style={[
-              styles.gainLossIcon,
-              { color: portfolioData.totalGain >= 0 ? '#4CAF50' : '#F44336' }
-            ]}>
-              {portfolioData.totalGain >= 0 ? '▲' : '▼'}
-            </Text>
-            <View style={styles.gainLossTextContainer}>
-              <Text style={[
-                styles.gainLossAmount,
-                { color: portfolioData.totalGain >= 0 ? '#4CAF50' : '#F44336' }
-              ]}>
-                {portfolioData.totalGain >= 0 ? '+' : ''}{formatCurrency(portfolioData.totalGain, 0)}
+          <View style={styles.summaryGrid}>
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryLabel}>Portfolio Value</Text>
+              <Text style={styles.summaryValue}>
+                {formatCurrency(portfolioData.currentValue, 0)}
               </Text>
+            </View>
+            
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryLabel}>Invested Value</Text>
+              <Text style={styles.summaryValue}>
+                {formatCurrency(portfolioData.totalInvestment, 0)}
+              </Text>
+            </View>
+            
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryLabel}>Gain/Loss</Text>
+              <View style={styles.gainLossRow}>
+                <Text style={[
+                  styles.gainLossIcon,
+                  { color: portfolioData.totalGain >= 0 ? '#4CAF50' : '#F44336' }
+                ]}>
+                  {portfolioData.totalGain >= 0 ? '▲' : '▼'}
+                </Text>
+                <Text style={[
+                  styles.summaryValue,
+                  { color: portfolioData.totalGain >= 0 ? '#4CAF50' : '#F44336' }
+                ]}>
+                  {portfolioData.totalGain >= 0 ? '+' : ''}{formatCurrency(portfolioData.totalGain, 0)}
+                </Text>
+              </View>
+            </View>
+            
+            <View style={styles.summaryItem}>
+              <Text style={styles.summaryLabel}>Return %</Text>
               <Text style={[
-                styles.gainLossPercentage,
-                { color: portfolioData.totalGain >= 0 ? '#4CAF50' : '#F44336' }
+                styles.summaryValue,
+                { color: portfolioData.gainPercentage >= 0 ? '#4CAF50' : '#F44336' }
               ]}>
-                ({portfolioData.gainPercentage >= 0 ? '+' : ''}{portfolioData.gainPercentage.toFixed(2)}%)
+                {portfolioData.gainPercentage >= 0 ? '+' : ''}{portfolioData.gainPercentage.toFixed(2)}%
               </Text>
             </View>
           </View>
@@ -371,16 +401,42 @@ const styles = StyleSheet.create({
   },
   totalCard: {
     margin: 16,
-    padding: 16,
+    padding: 20,
     elevation: 4,
-    borderRadius: 8,
+    borderRadius: 12,
     backgroundColor: '#6200ee',
   },
-  totalAmount: {
+  summaryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 16,
+  },
+  summaryItem: {
+    width: '45%',
+    marginBottom: 16,
+  },
+  summaryLabel: {
+    color: '#E0E0E0',
+    fontSize: 12,
+    fontWeight: '500',
+    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  summaryValue: {
     color: '#fff',
-    fontSize: 32,
+    fontSize: 16,
     fontWeight: '700',
-    textAlign: 'left',
+  },
+  gainLossRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  gainLossIcon: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    marginRight: 4,
   },
   cardsContainer: {
     padding: 8,
@@ -453,11 +509,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 8,
-  },
-  gainLossIcon: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginRight: 4,
   },
   gainLossTextContainer: {
     flexDirection: 'row',

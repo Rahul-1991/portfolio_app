@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useState } from 'react';
@@ -22,7 +23,7 @@ const calculateMaturityDate = (startDate, durationInMonths) => {
   return date.toISOString().split('T')[0];
 };
 
-const TransactionCard = ({ transaction }) => {
+const TransactionCard = ({ transaction, onDelete }) => {
   const [expanded, setExpanded] = useState(false);
   const maturityDate = calculateMaturityDate(transaction.investedOn, transaction.duration);
 
@@ -85,6 +86,16 @@ const TransactionCard = ({ transaction }) => {
                   </View>
                 )}
               </Surface>
+              
+              <View style={baseStyles.deleteButtonContainer}>
+                <TouchableOpacity 
+                  style={baseStyles.deleteButtonExpanded}
+                  onPress={() => onDelete(transaction)}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={20} color="#F44336" />
+                  <Text style={baseStyles.deleteButtonText}>Delete</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           )}
         </Card.Content>
@@ -99,6 +110,12 @@ const RecurringDepositScreen = ({ route, navigation }) => {
   const [transactions, setTransactions] = useState([]);
   const [visible, setVisible] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [portfolioSummary, setPortfolioSummary] = useState({
+    totalInvestment: 0,
+    totalMaturityAmount: 0,
+    totalGain: 0,
+    gainPercentage: 0
+  });
   const [newTransaction, setNewTransaction] = useState({
     name: '',
     amount: '',
@@ -119,12 +136,53 @@ const RecurringDepositScreen = ({ route, navigation }) => {
       if (data) {
         const parsedTransactions = JSON.parse(data);
         setTransactions(parsedTransactions);
+        
+        // Calculate portfolio summary
+        const summary = parsedTransactions.reduce((acc, transaction) => {
+          // Calculate months elapsed since investment start
+          const startDate = new Date(transaction.investedOn);
+          const currentDate = new Date();
+          const monthsElapsed = Math.floor((currentDate - startDate) / (1000 * 60 * 60 * 24 * 30.44)); // Average days per month
+          
+          let totalInvestmentAmount = 0;
+          if (monthsElapsed < 1) {
+            totalInvestmentAmount = transaction.amount;
+          } else if (monthsElapsed > transaction.duration) {
+            totalInvestmentAmount = transaction.amount * transaction.duration;
+          } else {
+            totalInvestmentAmount = transaction.amount * monthsElapsed;
+          }
+          
+          acc.totalInvestment += totalInvestmentAmount;
+          acc.totalMaturityAmount += transaction.maturityAmount;
+          return acc;
+        }, {
+          totalInvestment: 0,
+          totalMaturityAmount: 0
+        });
+
+        summary.totalGain = summary.totalMaturityAmount - summary.totalInvestment;
+        summary.gainPercentage = summary.totalInvestment > 0 ? (summary.totalGain / summary.totalInvestment) * 100 : 0;
+
+        setPortfolioSummary(summary);
       } else {
         setTransactions([]);
+        setPortfolioSummary({
+          totalInvestment: 0,
+          totalMaturityAmount: 0,
+          totalGain: 0,
+          gainPercentage: 0
+        });
       }
     } catch (error) {
       console.error('Error loading transactions:', error);
       setTransactions([]);
+      setPortfolioSummary({
+        totalInvestment: 0,
+        totalMaturityAmount: 0,
+        totalGain: 0,
+        gainPercentage: 0
+      });
     }
   };
 
@@ -237,6 +295,57 @@ const RecurringDepositScreen = ({ route, navigation }) => {
     }
   };
 
+  const handleDeleteTransaction = async (transaction) => {
+    Alert.alert(
+      'Delete Transaction',
+      `Are you sure you want to delete ${transaction.name} transaction?`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel'
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              // Remove transaction from the list
+              const updatedTransactions = transactions.filter(t => t.id !== transaction.id);
+              await AsyncStorage.setItem(
+                `transactions_${investmentId}`,
+                JSON.stringify(updatedTransactions)
+              );
+
+              // Update portfolio data
+              const existingPortfolioData = await AsyncStorage.getItem('portfolioData');
+              if (existingPortfolioData) {
+                let portfolioData = JSON.parse(existingPortfolioData);
+
+                // Subtract the investment amount (for RD, total investment is amount * duration)
+                const totalInvestmentAmount = transaction.amount * transaction.duration;
+                portfolioData.investments[investmentId].total -= totalInvestmentAmount;
+                portfolioData.investments[investmentId].count -= 1;
+                portfolioData.totalInvestment -= totalInvestmentAmount;
+
+                await AsyncStorage.setItem('portfolioData', JSON.stringify(portfolioData));
+              }
+
+              // Update state
+              setTransactions(updatedTransactions);
+            } catch (error) {
+              console.error('Error deleting transaction:', error);
+              Alert.alert(
+                'Error',
+                'Failed to delete the transaction. Please try again.',
+                [{ text: 'OK' }]
+              );
+            }
+          }
+        }
+      ]
+    );
+  };
+
   const dynamicStyles = StyleSheet.create({
     dialogHeader: {
       paddingVertical: 8,
@@ -265,16 +374,61 @@ const RecurringDepositScreen = ({ route, navigation }) => {
     ...dynamicStyles
   };
 
+  const renderSummaryCard = () => (
+    <Surface style={styles.summaryCard}>
+      <Text style={styles.summaryTitle}>Portfolio Summary</Text>
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryLabel}>Total Investment</Text>
+          <Text style={styles.summaryValue}>
+            {formatCurrency(Math.round(portfolioSummary.totalInvestment), 0)}
+          </Text>
+        </View>
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryLabel}>Maturity Amount</Text>
+          <Text style={styles.summaryValue}>
+            {formatCurrency(Math.round(portfolioSummary.totalMaturityAmount), 0)}
+          </Text>
+        </View>
+      </View>
+      <Divider style={styles.divider} />
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryLabel}>Total Gain</Text>
+          <Text style={[
+            styles.summaryValue,
+            { color: portfolioSummary.totalGain >= 0 ? '#4CAF50' : '#F44336' }
+          ]}>
+            {formatCurrency(Math.round(portfolioSummary.totalGain), 0)}
+          </Text>
+        </View>
+        <View style={styles.summaryItem}>
+          <Text style={styles.summaryLabel}>Returns</Text>
+          <Text style={[
+            styles.summaryValue,
+            { color: portfolioSummary.gainPercentage >= 0 ? '#4CAF50' : '#F44336' }
+          ]}>
+            {portfolioSummary.gainPercentage.toFixed(2)}%
+          </Text>
+        </View>
+      </View>
+    </Surface>
+  );
+
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scrollView}>
         {transactions && transactions.length > 0 ? (
-          transactions.map((transaction) => (
-            <TransactionCard 
-              key={transaction.id} 
-              transaction={transaction}
-            />
-          ))
+          <>
+            {renderSummaryCard()}
+            {transactions.map((transaction) => (
+              <TransactionCard 
+                key={transaction.id} 
+                transaction={transaction}
+                onDelete={handleDeleteTransaction}
+              />
+            ))}
+          </>
         ) : (
           <View style={styles.emptyState}>
             <Text style={styles.emptyStateText}>No transactions yet</Text>
@@ -486,7 +640,6 @@ const RecurringDepositScreen = ({ route, navigation }) => {
                 mode="date"
                 display="spinner"
                 onChange={handleDateChange}
-                minimumDate={new Date()}
                 style={styles.iosDatePicker}
               />
             </Dialog.Content>
@@ -502,7 +655,6 @@ const RecurringDepositScreen = ({ route, navigation }) => {
             mode="date"
             display="default"
             onChange={handleDateChange}
-            minimumDate={new Date()}
           />
         )}
       </Portal>
@@ -750,6 +902,59 @@ const baseStyles = StyleSheet.create({
     fontSize: 14,
     color: '#444',
     fontStyle: 'italic',
+  },
+  summaryCard: {
+    padding: 16,
+    marginBottom: 16,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+  },
+  summaryTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 16,
+    color: '#1a1a1a',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  summaryItem: {
+    flex: 1,
+  },
+  summaryLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: 4,
+  },
+  summaryValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1a1a1a',
+  },
+  divider: {
+    marginVertical: 12,
+  },
+  deleteButtonContainer: {
+    marginTop: 16,
+    alignItems: 'center',
+  },
+  deleteButtonExpanded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+    borderWidth: 1,
+    borderColor: '#F44336',
+  },
+  deleteButtonText: {
+    marginLeft: 8,
+    color: '#F44336',
+    fontSize: 14,
+    fontWeight: '500',
   },
 });
 
